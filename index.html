@@ -767,11 +767,11 @@ var md=function(d){var p=d.split('-');return+p[1]+'월 '+ +p[2]+'일'},ymd=funct
 var map=L.map('map',{zoomControl:false,preferCanvas:true,maxBounds:[[31,121],[41,135]],minZoom:7,maxZoom:16}).setView([34.72,127.9],9);
 L.control.zoom({position:'bottomright'}).addTo(map);map.attributionControl.setPrefix('Leaflet').addAttribution('자료: 국립수산과학원 적조정보시스템');
 map.createPane('land').style.zIndex=250;map.createPane('farm').style.zIndex=350;map.createPane('cell').style.zIndex=370;map.createPane('city').style.zIndex=360;map.getPane('city').style.pointerEvents='none';map.getPane('cell').style.pointerEvents='none';
-var lr=L.canvas({pane:'land',padding:.5}),land=L.layerGroup(LAND.rings.map(function(r){return L.polygon(r.map(function(p){return[p[1],p[0]]}),{pane:'land',renderer:lr,color:'#3d4247',weight:1,fillColor:'#33373b',fillOpacity:1,interactive:false})})).addTo(map);
+var PAD=Math.min(innerWidth,innerHeight)<700?1:.5,lr=L.canvas({pane:'land',padding:PAD}),fr=L.canvas({pane:'farm',padding:PAD}),land=L.layerGroup(LAND.rings.map(function(r){return L.polygon(r.map(function(p){return[p[1],p[0]]}),{pane:'land',renderer:lr,color:'#3d4247',weight:1,fillColor:'#33373b',fillOpacity:1,interactive:false})})).addTo(map);
 var cities=LAND.labels.map(function(c){return L.marker([c[1],c[2]],{pane:'city',interactive:false,keyboard:false,icon:L.divIcon({className:'city',html:c[0],iconSize:[56,18]})}).addTo(map)});
 var fd=function(s){return/^\d{8}$/.test(s||'')?s.slice(0,4)+'.'+s.slice(4,6)+'.'+s.slice(6):s||'-'};
 var farmCard=function(f){return'<div class="pp fc"><b>'+esc(f[0]||'면허번호 없음')+'</b>'+[['양식물',f[1]],['어업종류',f[2]+(f[3]?' / '+f[3]:'')],['면적',(f[4]==null?'-':f[4])+' ha'],['주소',(f[5]||'-')+(f[6]?' ('+f[6]+')':'')],['면허기간',fd(f[7])+' ~ '+fd(f[8])]].map(function(x){return'<div class="r"><span>'+x[0]+'</span><span>'+esc(x[1]||'-')+'</span></div>'}).join('')+'</div>'};
-var farms=L.geoJSON({type:'FeatureCollection',features:FARMS.map(function(f){return{type:'Feature',geometry:{type:f[0]=='P'?'Polygon':'MultiPolygon',coordinates:f[1]},properties:f[2]}})},{pane:'farm',renderer:L.canvas({pane:'farm',padding:.3}),style:function(f){return{color:f.properties[9]?'#8fe3d0':'#e8eef5',weight:1,opacity:.7,fillColor:'#fff',fillOpacity:.05}},onEachFeature:function(f,l){l.bindPopup(function(){return farmCard(f.properties)},{maxWidth:320});l.on('mouseover',function(){l.setStyle({weight:2.5,opacity:1,fillOpacity:.3})});l.on('mouseout',function(){farms.resetStyle(l)})}}).addTo(map);
+var farms=L.geoJSON({type:'FeatureCollection',features:FARMS.map(function(f){return{type:'Feature',geometry:{type:f[0]=='P'?'Polygon':'MultiPolygon',coordinates:f[1]},properties:f[2]}})},{pane:'farm',renderer:fr,style:function(f){return{color:f.properties[9]?'#8fe3d0':'#e8eef5',weight:1,opacity:.7,fillColor:'#fff',fillOpacity:.05}},onEachFeature:function(f,l){l.bindPopup(function(){return farmCard(f.properties)},{maxWidth:320});l.on('mouseover',function(){l.setStyle({weight:2.5,opacity:1,fillOpacity:.3})});l.on('mouseout',function(){farms.resetStyle(l)})}}).addTo(map);
 $('farm').onclick=function(){var on=!map.hasLayer(farms);if(on)farms.addTo(map);else map.removeLayer(farms);this.setAttribute('aria-pressed',on)};
 
 map.getPane('cell').style.opacity=.78;
@@ -784,11 +784,14 @@ var km=function(y){var a=(y+.5)/240*Math.PI/180;return .46250*.46383*Math.cos(a)
 var area=function(ks){var s=0;ks.forEach(function(k){s+=km(Math.floor(k/1e5))});return s},ar=function(v){return v<1?v.toFixed(1):v<10?v.toFixed(1):nf(Math.round(v))};
 var union=function(bs){var u={},o=[];bs.forEach(function(b){b.k.forEach(function(k){if(!u[k]){u[k]=1;o.push(k)}})});return o.sort(function(a,b){return a-b})};
 var shape=function(ks){var o=[],i=0;while(i<ks.length){var n=1;while(ks[i+n]==ks[i]+n)n++;var y=Math.floor(ks[i]/1e5)/240,x=ks[i]%1e5/240,w=n/240,h=1/240;o.push([[[y,x],[y+h,x],[y+h,x+w],[y,x+w]]]);i+=n}return o};
-var cr=L.canvas({pane:'cell',padding:.4}),red=null;
+var cr=L.canvas({pane:'cell',padding:PAD}),red=null;
 var paint=function(ks,pane,rd,c){return ks.length?L.polygon(shape(ks),{pane:pane,renderer:rd,interactive:false,smoothFactor:0,color:c,weight:1,opacity:1,fillColor:c,fillOpacity:1}).addTo(map):null};
 function tidy(){var used=[],z=map.getZoom();cities.forEach(function(c){var el=c.getElement();if(!el)return;var r=el.getBoundingClientRect(),no=z>=12||used.some(function(u){return r.left<u.right+4&&r.right>u.left-4&&r.top<u.bottom&&r.bottom>u.top});el.classList.toggle('off',no);if(!no)used.push(r)})}
 map.on('zoomend moveend',function(){requestAnimationFrame(tidy)});
 
+/* 끄는 도중 그려 둔 범위의 끝에 가까워지면 미리 이어 그림 */
+map.on('move',function(){if(map._animatingZoom)return;var a=map.containerPointToLayerPoint([-60,-60]),b=map.containerPointToLayerPoint(map.getSize().add([60,60]));
+ [lr,fr,cr].forEach(function(r){if(r._map&&r._bounds&&r._zoom===map.getZoom()&&!r._bounds.contains(L.bounds(a,b)))r._update()})});
 var scope='all',kind='',list=[],at=0,lo=0,hi=0,whole=false,playing=false,raf=0,now=[];
 /* 종 이름: sp.와 spp.는 하나로 */
 var sk=function(s){return s[1].replace(/ sp\.$/,' spp.')},isEtc=function(s){return s[0]!=CO&&s[0]!='없음'};
